@@ -208,6 +208,83 @@ def find_reward(rows: Sequence[RewardRow], patterns: Sequence[str]) -> Optional[
     return None
 
 
+def event_name_in_note(note: str, hero_name: str) -> bool:
+    event_name = re.sub(r"\s+(rerun|replica)\b.*$", "", hero_name.strip(), flags=re.IGNORECASE)
+    if not event_name:
+        return False
+    pattern = r"(?<![A-Za-z0-9])" + re.escape(event_name).replace(r"\ ", r"\s+") + r"(?![A-Za-z0-9])"
+    return re.search(pattern, note, flags=re.IGNORECASE) is not None
+
+
+def find_event_bingo_reward(rows: Sequence[RewardRow], hero_name: str, patterns: Sequence[str]) -> Optional[RewardRow]:
+    lower_patterns = [pattern.lower() for pattern in patterns]
+    for row in rows:
+        note = row.note.lower()
+        if all(pattern in note for pattern in lower_patterns) and event_name_in_note(row.note, hero_name):
+            return row
+    return None
+
+
+def find_bingo_group_reward_ids(rows: Sequence[RewardRow], hero_name: str) -> List[str]:
+    reward_ids: Dict[Tuple[str, int], str] = {}
+    for row in rows:
+        note = row.note.lower()
+        if "bingo reward" not in note or not event_name_in_note(row.note, hero_name):
+            continue
+        for order in range(1, 4):
+            if re.search(rf"\brow\s*{order}\b", note):
+                reward_ids.setdefault(("row", order), row.reward_id)
+            if re.search(rf"\b(?:col|column)\s*{order}\b", note):
+                reward_ids.setdefault(("column", order), row.reward_id)
+
+    keys = [("row", i) for i in range(1, 4)] + [("column", i) for i in range(1, 4)]
+    if any(not reward_ids.get(key) for key in keys):
+        return []
+    return [reward_ids[key] for key in keys]
+
+
+def find_reward_by_item_quantity(
+    rows: Sequence[RewardRow],
+    item_id: str,
+    quantity: str,
+    hero_name: str,
+) -> Optional[RewardRow]:
+    matches = {
+        row.reward_id: row for row in rows
+        if row.item_id == item_id
+        and row.quantity == quantity
+        and event_name_in_note(row.note, hero_name)
+    }
+    return next(iter(matches.values())) if len(matches) == 1 else None
+
+
+def find_reward_by_id_and_item_quantity(
+    rows: Sequence[RewardRow],
+    reward_id: str,
+    item_id: str,
+    quantity: str,
+) -> Optional[RewardRow]:
+    return next((
+        row for row in rows
+        if row.reward_id == reward_id
+        and row.item_id == item_id
+        and row.quantity == quantity
+    ), None)
+
+
+def find_item_display_name(target_dir: str, item_id: str) -> Optional[str]:
+    path = os.path.join(target_dir, "Language", "SourceItemDesc.csv")
+    if not os.path.exists(path):
+        return None
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
+        for row in csv.reader(f):
+            if len(row) > 3 and row[0].strip() == f"ItemName{item_id}":
+                name = row[3].strip()
+                if name and not name.lower().startswith("[not final]"):
+                    return name
+    return None
+
+
 def guess_gacha_epic_reward(rows: Sequence[RewardRow], hero_name: str) -> Optional[RewardRow]:
     hero_name = hero_name.lower()
     for row in rows:
@@ -351,34 +428,9 @@ def make_newhero_row(activity_id: str, hero_name: str, title_key: str, hero_id: 
 
 
 def make_task_activity_rows(activity_id: str, task_base: int, hero_name: str, rerun: bool, token1_note: str, token2_note: str) -> List[List[str]]:
-    rows = []
-    prefix = f" {hero_name} Rerun" if rerun else f" {hero_name}"
     base_id = int(task_base)
-    notes = [
-        f"Bingo -{prefix} - D - Spend 6 {token1_note}",
-        f"Bingo -{prefix} - D - Challenge a Convergence stage 1 time",
-        f"Bingo -{prefix} - D - Challenge any Evil Falls enemy 1 time",
-        f"Bingo -{prefix} - D - Win 15 Times in The Arena",
-        f"Bingo -{prefix} - D - Use Quick Collect 2 times",
-        f"Bingo -{prefix} - D - Level up a Character 5 times",
-        f"Bingo -{prefix} - D - Upgrade a Reinforcement 5 times",
-        f"Bingo -{prefix} - D - Upgrade Equipment 5 Times",
-        f"Bingo -{prefix} - D - Recruit 1 Time in Limited Characters",
-        f"Bingo -{prefix} - D - Recruit 10 Times in Limited Characters",
-        f"Bingo -{prefix} - S - Spend 40 {token1_note}",
-        f"Bingo -{prefix} - S - Challenge Convergence stages 10 times",
-        f"Bingo -{prefix} - S - Clear Elseworld 4 times",
-        f"Bingo -{prefix} - S - Win 15 Times in The Arena",
-        f"Bingo -{prefix} - S - Collect Squad Dispatch rewards 20 times",
-        f"Bingo -{prefix} - S - Recruit 100 Times in Limited Characters",
-        f"Bingo -{prefix} - S - Rank up {hero_name} to Rank 4",
-        f"Bingo -{prefix} - S - Rank up {hero_name} to Rank 5",
-        f"Bingo -{prefix} - S - Rank up {hero_name} to Rank 6",
-        f"Bingo -{prefix} - S - Rank up {hero_name} to Rank 7",
-    ]
-    for offset, note in enumerate(notes, start=1):
-        rows.append([str(base_id + offset), activity_id, note])
-    return rows
+    notes = make_task_notes(hero_name, rerun, token1_note, token2_note)
+    return [[str(base_id + offset), activity_id, note] for offset, note in enumerate(notes, start=1)]
 
 
 def make_task_info_rows(config: argparse.Namespace) -> List[List[str]]:
@@ -386,8 +438,8 @@ def make_task_info_rows(config: argparse.Namespace) -> List[List[str]]:
     base_id = int(config.task_base_id)
     notes = make_task_notes(config.hero_name, config.rerun, config.bingo_token1_name, config.bingo_token2_name)
     blueprint = [
-        ("1", "103", "6", config.bingo_token1_id, config.task_reward_d_id, "", notes[0], "2", "5", "30", "", "1"),
-        ("1", "12", "1", "2", config.task_reward_d_other_id, "", notes[1], "2", "4", "3", "300", "2"),
+        ("1", "103", "8", config.bingo_token1_id, config.task_reward_d_id, "", notes[0], "2", "5", "30", "", "1"),
+        ("1", "313", "1", "", config.task_reward_d_other_id, "", notes[1], "2", "5", "9", "105", "2"),
         ("1", "74", "1", "", config.task_reward_d_other_id, "", notes[2], "2", "3", "6", "800", "3"),
         ("1", "45", "3", "", config.task_reward_d_other_id, "", notes[3], "2", "5", "3", "107", "4"),
         ("1", "11", "2", "", config.task_reward_d_other_id, "", notes[4], "2", "1", "0", "202", "5"),
@@ -396,10 +448,10 @@ def make_task_info_rows(config: argparse.Namespace) -> List[List[str]]:
         ("1", "91", "5", "", config.task_reward_d_other_id, "", notes[7], "2", "2", "6", "103", "8"),
         ("1", "93", "1", config.gacha_type_id, config.task_reward_d_other_id, "", notes[8], "2", "1", "0", config.gacha_jump_id, "9"),
         ("1", "93", "10", config.gacha_type_id, config.task_reward_d_tenth_id, "", notes[9], "2", "1", "0", config.gacha_jump_id, "10"),
-        ("0", "103", "30", config.bingo_token1_id, config.task_reward_s_id, "", notes[10], "2", "5", "30", "", "1"),
-        ("0", "12", "7", "2", config.task_reward_s_id, "", notes[11], "2", "4", "3", "300", "2"),
-        ("0", "313", "4", "", config.task_reward_s_id, "", notes[12], "2", "5", "9", "105", "3"),
-        ("0", "45", "15", "", config.task_reward_s_id, "", notes[13], "2", "5", "3", "107", "4"),
+        ("0", "103", "40", config.bingo_token1_id, config.task_reward_s_id, "", notes[10], "2", "5", "30", "", "1"),
+        ("0", "313", "5", "", config.task_reward_s_id, "", notes[11], "2", "5", "9", "105", "2"),
+        ("0", "74", "5", "", config.task_reward_s_id, "", notes[12], "2", "3", "6", "800", "3"),
+        ("0", "45", "20", "", config.task_reward_s_id, "", notes[13], "2", "5", "3", "107", "4"),
         ("0", "105", "30", "", config.task_reward_s_id, "", notes[14], "2", "2", "6", "991801", "5"),
         ("0", "93", "100", config.gacha_type_id, config.task_reward_s_id, "", notes[15], "2", "1", "0", config.gacha_jump_id, "6"),
         ("0", "20", "4", config.ally_id, config.task_reward_s_id, "", notes[16], "2", "1", "0", "103", "7"),
@@ -449,7 +501,7 @@ def make_bingo_reward_rows(activity_id: str, reward_list: List[str]) -> List[Lis
 
 def make_bingo_stamp_rows(activity_id: str, token1_id: str, token2_id: str, reward_id: str) -> List[List[str]]:
     pattern = [token1_id, token2_id, token1_id, token2_id, token1_id, token2_id, token1_id, token2_id, token1_id]
-    quantities = [6, 2, 6, 3, 6, 3, 6, 2, 6]
+    quantities = [8, 2, 8, 3, 8, 3, 8, 2, 8]
     rows = []
     for order, (token_id, quantity) in enumerate(zip(pattern, quantities), start=1):
         rows.append([activity_id, str(order), "", token_id, str(quantity), reward_id])
@@ -458,23 +510,24 @@ def make_bingo_stamp_rows(activity_id: str, token1_id: str, token2_id: str, rewa
 
 def make_task_notes(hero_name: str, rerun: bool, token1_note: str, token2_note: str) -> List[str]:
     prefix = f" {hero_name} Rerun" if rerun else f" {hero_name}"
+    token1_spend_name = token1_note if token1_note.lower().endswith("s") else f"{token1_note}s"
     return [
-        f"Bingo -{prefix} - D - Spend 6 {token1_note}",
-        f"Bingo -{prefix} - D - Challenge a Convergence stage 1 time",
+        f"Bingo -{prefix} - D - Spend 8 {token1_spend_name}",
+        f"Bingo -{prefix} - D - Clear Elseworld 1 time",
         f"Bingo -{prefix} - D - Challenge any Evil Falls enemy 1 time",
         f"Bingo -{prefix} - D - Win 3 Times in The Arena",
         f"Bingo -{prefix} - D - Use Quick Collect 2 times",
         f"Bingo -{prefix} - D - Level up a Character 5 times",
         f"Bingo -{prefix} - D - Upgrade a Reinforcement 5 times",
         f"Bingo -{prefix} - D - Upgrade Equipment 5 Times",
-        f"Bingo -{prefix} - D - Recruit 1 Time in Limited Characters",
-        f"Bingo -{prefix} - D - Recruit 10 Times in Limited Characters",
-        f"Bingo -{prefix} - S - Spend 40 {token1_note}",
-        f"Bingo -{prefix} - S - Challenge Convergence stages 10 times",
+        f"Bingo -{prefix} - D - Recruit 1 Time in Limited Recruitment",
+        f"Bingo -{prefix} - D - Recruit 10 Times in Limited Recruitment",
+        f"Bingo -{prefix} - S - Spend 40 {token1_spend_name}",
         f"Bingo -{prefix} - S - Clear Elseworld 5 times",
-        f"Bingo -{prefix} - S - Win 15 Times in The Arena",
-        f"Bingo -{prefix} - S - Collect Squad Dispatch rewards 20 times",
-        f"Bingo -{prefix} - S - Recruit 100 Times in Limited Characters",
+        f"Bingo -{prefix} - S - Challenge any Evil Falls enemy 5 times",
+        f"Bingo -{prefix} - S - Win 20 Times in The Arena",
+        f"Bingo -{prefix} - S - Collect Squad Dispatch rewards 30 times",
+        f"Bingo -{prefix} - S - Recruit 100 Times in Limited Recruitment",
         f"Bingo -{prefix} - S - Rank up {hero_name} to Rank 4",
         f"Bingo -{prefix} - S - Rank up {hero_name} to Rank 5",
         f"Bingo -{prefix} - S - Rank up {hero_name} to Rank 6",
@@ -817,6 +870,9 @@ def make_output_rows(config: argparse.Namespace, reward_rows: List[RewardRow]) -
     rows: Dict[str, List[List[str]]] = {}
     orig_gacha_type = None
     orig_gacha_branch = None
+    target_reward_path = os.path.join(config.target_dir, "Reward.csv")
+    target_reward_rows = parse_reward_csv(target_reward_path) if os.path.exists(target_reward_path) else []
+    bingo_reward_sources = target_reward_rows + reward_rows
     
     # 1. Search for original rows by Hero Name in Rerun Mode
     if config.rerun:
@@ -908,9 +964,12 @@ def make_output_rows(config: argparse.Namespace, reward_rows: List[RewardRow]) -
         })
 
     reward_map = {
-        "token1": find_reward(reward_rows, ["reward 1 bingo", "token 1"]),
-        "token2": find_reward(reward_rows, ["reward 2 bingo", "token 2"]),
-        "full_board": find_reward(reward_rows, ["full board reward"]),
+        "token1": find_event_bingo_reward(reward_rows, config.hero_name, ["reward 1 bingo", "token 1"])
+        or find_reward(reward_rows, ["reward 1 bingo", "token 1"]),
+        "token2": find_event_bingo_reward(reward_rows, config.hero_name, ["reward 2 bingo", "token 2"])
+        or find_reward(reward_rows, ["reward 2 bingo", "token 2"]),
+        "full_board": find_event_bingo_reward(reward_rows, config.hero_name, ["full board reward"])
+        or find_reward(reward_rows, ["full board reward"]),
         "gacha_epic": guess_gacha_epic_reward(reward_rows, config.hero_name),
     }
 
@@ -920,6 +979,41 @@ def make_output_rows(config: argparse.Namespace, reward_rows: List[RewardRow]) -
         config.bingo_token2_id = reward_map["token2"].item_id
     if not getattr(config, "gacha_epic_id", "") and reward_map["gacha_epic"]:
         config.gacha_epic_id = reward_map["gacha_epic"].reward_id
+    if config.bingo_token1_name == f"{config.hero_name} Token 1 Name":
+        config.bingo_token1_name = find_item_display_name(config.target_dir, config.bingo_token1_id) or config.bingo_token1_name
+    if config.bingo_token2_name == f"{config.hero_name} Token 2 Name":
+        config.bingo_token2_name = find_item_display_name(config.target_dir, config.bingo_token2_id) or config.bingo_token2_name
+    if reward_map["token1"]:
+        config.task_reward_d_other_id = reward_map["token1"].reward_id
+    if reward_map["token2"]:
+        config.task_reward_s_id = reward_map["token2"].reward_id
+
+    daily_diamond_reward = (
+        find_reward_by_item_quantity(bingo_reward_sources, "111202", "100", config.hero_name)
+        or find_reward_by_id_and_item_quantity(bingo_reward_sources, config.task_reward_d_id, "111202", "100")
+    )
+    if daily_diamond_reward:
+        config.task_reward_d_id = daily_diamond_reward.reward_id
+    elif config.generate_task_files:
+        raise ValueError(
+            f"No reward for 100 Diamonds was found for {config.hero_name}. "
+            "Enter a Reward ID that grants 100 Diamonds in the Spend 8 reward field."
+        )
+    recruit_titanium_reward = (
+        find_reward_by_item_quantity(bingo_reward_sources, "1112135", "1", config.hero_name)
+        or find_reward_by_id_and_item_quantity(bingo_reward_sources, config.task_reward_d_tenth_id, "1112135", "1")
+    )
+    if recruit_titanium_reward:
+        config.task_reward_d_tenth_id = recruit_titanium_reward.reward_id
+    elif config.generate_task_files:
+        raise ValueError(
+            f"No reward for 1 Titanium (12h) was found for {config.hero_name}. "
+            "Enter a matching Reward ID in the Recruit 10 reward field."
+        )
+
+    stamp_reward = find_event_bingo_reward(bingo_reward_sources, config.hero_name, ["bingo slot reward"])
+    if stamp_reward:
+        config.bingo_stamp_reward_id = stamp_reward.reward_id
 
     bingo_activity_display_name = f"Bingo – {config.hero_name} Rerun" if config.rerun else f"Bingo – {config.hero_name}"
     newhero_display_name = f"New Hero - {config.hero_name} Rerun" if config.rerun else f"New Hero - {config.hero_name}"
@@ -1039,7 +1133,11 @@ def make_output_rows(config: argparse.Namespace, reward_rows: List[RewardRow]) -
         rows["TaskActivity.csv"] = make_task_activity_rows(config.bingo_activity_id, config.task_base_id, config.hero_name, config.rerun, config.bingo_token1_name, config.bingo_token2_name)
         rows["TaskInfo.csv"] = make_task_info_rows(config)
 
-    if config.bingo_reward_base_id:
+    bingo_group_reward_ids = find_bingo_group_reward_ids(bingo_reward_sources, config.hero_name)
+    if bingo_group_reward_ids and reward_map["full_board"]:
+        reward_ids = bingo_group_reward_ids + [reward_map["full_board"].reward_id]
+        rows["ActivityBingoReward.csv"] = make_bingo_reward_rows(config.bingo_activity_id, reward_ids)
+    elif config.bingo_reward_base_id:
         reward_ids = [str(config.bingo_reward_base_id + i) for i in range(7)]
         rows["ActivityBingoReward.csv"] = make_bingo_reward_rows(config.bingo_activity_id, reward_ids)
 
@@ -1177,7 +1275,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--task-reward-d-tenth-id", default="19120549", help="Reward ID used for the 10th D task in TaskInfo")
     parser.add_argument("--task-reward-s-id", default="19120571", help="Reward ID used for S tasks in TaskInfo")
     parser.add_argument("--bingo-reward-base-id", type=int, default=0, help="Optional base reward ID for ActivityBingoReward rows")
-    parser.add_argument("--bingo-stamp-reward-id", default="19120510", help="RewardID used for all ActivityBingoStamp entries")
+    parser.add_argument("--bingo-stamp-reward-id", default="19120201", help="RewardID used for all ActivityBingoStamp entries")
     parser.add_argument("--bingo-token1-id", default="11114048", help="Item ID for bingo token 1")
     parser.add_argument("--bingo-token2-id", default="11114049", help="Item ID for bingo token 2")
     parser.add_argument("--bingo-token1-name", default="Ruthye Token 1 Name", help="Display name for bingo token 1 in task text")
@@ -1383,12 +1481,12 @@ def build_config_from_gui(values: Dict[str, str], flags: Dict[str, bool]) -> arg
         gacha_type_id=gtype_str,
         gacha_branch_id=gbranch,
         task_base_id=values.get("task_base_id", "4090170"),
-        task_reward_d_id=values.get("task_reward_d_id", "19120548"),
+        task_reward_d_id=values.get("task_reward_d_id", ""),
         task_reward_d_other_id=values.get("task_reward_d_other_id", "19120570"),
         task_reward_d_tenth_id=values.get("task_reward_d_tenth_id", "19120549"),
         task_reward_s_id=values.get("task_reward_s_id", "19120571"),
         bingo_reward_base_id=int(values.get("bingo_reward_base_id", "0") or 0),
-        bingo_stamp_reward_id=values.get("bingo_stamp_reward_id", "19120510"),
+        bingo_stamp_reward_id=values.get("bingo_stamp_reward_id", "19120201"),
         bingo_token1_id=values.get("bingo_token1_id", ""),
         bingo_token2_id=values.get("bingo_token2_id", ""),
         bingo_token1_name=values.get("bingo_token1_name") or f"{values.get('hero_name', 'Ruthye')} Token 1 Name",
@@ -1547,6 +1645,11 @@ def run_gui() -> None:
     ttk.Label(left_col, text="--- BINGO TOKENS ---", font=("Segoe UI", 9, "bold"), foreground="#1a6bb5").pack(anchor='w', padx=6, pady=(8, 2))
     entry_bingo_token1_id = create_col_row(left_col, "Bingo Token 1 ID:", "")
     entry_bingo_token2_id = create_col_row(left_col, "Bingo Token 2 ID:", "")
+    entry_bingo_token1_name = create_col_row(left_col, "Token 1 Task Text:", "")
+    entry_bingo_token2_name = create_col_row(left_col, "Token 2 Task Text:", "")
+    ttk.Label(left_col, text="--- SPECIAL MISSION REWARDS ---", font=("Segoe UI", 9, "bold"), foreground="#1a6bb5").pack(anchor='w', padx=6, pady=(8, 2))
+    entry_task_reward_d_id = create_col_row(left_col, "Spend 8 (Diamond x100) Reward ID:", "")
+    entry_task_reward_d_tenth_id = create_col_row(left_col, "Recruit 10 (12h Titanium) Reward ID:", "")
 
     # --- RIGHT COLUMN: Jump / Ads / Gacha IDs ---
     lbl_jump = ttk.Label(right_col, text="--- JUMP IDs ---", font=("Segoe UI", 9, "bold"), foreground="#1a6bb5")
@@ -1590,6 +1693,10 @@ def run_gui() -> None:
         restore_val(entry_task_base_id, "task_base_id")
         restore_val(entry_bingo_token1_id, "bingo_token1_id")
         restore_val(entry_bingo_token2_id, "bingo_token2_id")
+        restore_val(entry_bingo_token1_name, "bingo_token1_name")
+        restore_val(entry_bingo_token2_name, "bingo_token2_name")
+        restore_val(entry_task_reward_d_id, "task_reward_d_id")
+        restore_val(entry_task_reward_d_tenth_id, "task_reward_d_tenth_id")
         generate_task_var.set(parse_int(saved_config.get("generate_task_files", 1), 1))
         generate_lang_var.set(parse_int(saved_config.get("generate_language_files", 1), 1))
         rerun_var.set(parse_int(saved_config.get("rerun", 0), 0))
@@ -1613,6 +1720,10 @@ def run_gui() -> None:
             "task_base_id": entry_task_base_id.get(),
             "bingo_token1_id": entry_bingo_token1_id.get(),
             "bingo_token2_id": entry_bingo_token2_id.get(),
+            "bingo_token1_name": entry_bingo_token1_name.get(),
+            "bingo_token2_name": entry_bingo_token2_name.get(),
+            "task_reward_d_id": entry_task_reward_d_id.get(),
+            "task_reward_d_tenth_id": entry_task_reward_d_tenth_id.get(),
         }
         flags = {
             "generate_task_files": bool(generate_task_var.get()),

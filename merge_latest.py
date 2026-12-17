@@ -132,6 +132,7 @@ def get_files_from_changelist(port, user, client, cl):
         if line.startswith('... //'):
             # Định dạng dòng: "... //depot/path/file.csv#rev action" -> tách lấy đường dẫn trước ký tự "#"
             path = line[4:].split('#')[0]
+            path = path.rstrip()
             files.append(path)
     return files
 
@@ -251,9 +252,24 @@ def main():
         
     print(f"Tìm thấy {len(unique_files)} files từ các changelist.")
     
-    # Lọc các file thuộc Source Stream
-    source_files_to_merge = [f for f in unique_files if f.startswith(source_stream + '/')]
-    print(f"Tìm thấy {len(source_files_to_merge)} files thuộc Source Stream để merge.")
+    # Giữ toàn bộ file quét được và ghép sang Target Stream.
+    # Đây là quy tắc mong muốn: 40 file quét được từ Source Stream sẽ được xử lý đủ 40 file.
+    source_files_to_merge = sorted(
+        f for f in unique_files
+        if f.casefold().startswith(source_stream.casefold() + '/')
+    )
+    print(f"Sẽ merge {len(source_files_to_merge)} files thuộc Source Stream.")
+
+    excluded_files = sorted(
+        f for f in unique_files
+        if not f.casefold().startswith(source_stream.casefold() + '/')
+    )
+    if excluded_files:
+        print(f"[CẢNH BÁO] Bỏ qua {len(excluded_files)} file không thuộc Source Stream đã nhập:")
+        for excluded_file in excluded_files[:10]:
+            print(f"   - {excluded_file}")
+        if len(excluded_files) > 10:
+            print(f"   ... và {len(excluded_files) - 10} file khác.")
     
     if not source_files_to_merge:
         print("Không có file nào khớp để merge.")
@@ -287,9 +303,12 @@ def main():
     # --- BƯỚC 6: TIẾN HÀNH MERGE ---
     print("\nBắt đầu chạy tích hợp (integrate) dữ liệu...")
     success_count = 0
+    forced_integrate_count = 0
+    failed_count = 0
     for source_file in source_files_to_merge:
-        # Thay thế source stream bằng target stream ở đầu đường dẫn
-        target_file = source_file.replace(source_stream, target_stream, 1)
+        # Chuyển phần đường dẫn tương đối từ Source Stream sang Target Stream.
+        relative_path = source_file[len(source_stream):].lstrip('/')
+        target_file = f"{target_stream}/{relative_path}"
         
         cmd = ['p4', '-p', port, '-u', user, '-c', target_client, 'integrate']
         if changelist_id:
@@ -297,15 +316,33 @@ def main():
         cmd += [source_file, target_file]
         
         result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8')
+        output_msg = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
         
-        if result.returncode == 0:
-            output_msg = result.stdout.strip() or result.stderr.strip()
+        if result.returncode == 0 and "already integrated" in output_msg.lower():
+            # Mở lại file đã có trong integration history để đưa vào changelist hiện tại.
+            force_cmd = cmd.copy()
+            force_cmd.insert(force_cmd.index('integrate') + 1, '-f')
+            force_cmd[-2] = f"{source_file}#head"
+            force_result = subprocess.run(
+                force_cmd, capture_output=True, text=True, encoding='utf-8'
+            )
+            force_output = "\n".join(
+                part for part in (force_result.stdout, force_result.stderr) if part
+            ).strip()
+            if force_result.returncode == 0:
+                forced_integrate_count += 1
+                print(f"[OK - ÉP TÍCH HỢP VÀO CL] {target_file}")
+            else:
+                failed_count += 1
+                print(f"[LỖI] Không thể đưa file đã tích hợp vào CL: {target_file}")
+                print(f"      Chi tiết: {force_output}")
+        elif result.returncode == 0:
+            success_count += 1
             print(f"[OK] {target_file}")
-            if "already integrated" not in output_msg.lower():
-                success_count += 1
         else:
+            failed_count += 1
             print(f"[LỖI] Không thể merge {source_file} -> {target_file}")
-            print(f"      Chi tiết: {result.stderr.strip()}")
+            print(f"      Chi tiết: {output_msg}")
 
     # --- BƯỚC 7: RECONCILE OFFLINE WORK ---
     if changelist_id:
@@ -326,7 +363,12 @@ def main():
         else:
             print(f"[LỖI RECONCILE] Không thể chạy reconcile: {rec_msg}")
 
-    print(f"\nHOÀN TẤT! Đã mở/tích hợp {success_count} files.")
+    print(
+        f"\nHOÀN TẤT! Kết quả merge: "
+        f"{success_count} file mới, "
+        f"{forced_integrate_count} file đã tích hợp trước đó được ép vào CL, "
+        f"{failed_count} file thất bại."
+    )
     if changelist_id:
         print(f"Vui lòng mở workspace '{target_client}' trên P4V, kiểm tra Changelist ID '{changelist_id}' để tiến hành Resolve -> Submit các file đã merge.")
     else:

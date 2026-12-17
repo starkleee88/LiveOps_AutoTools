@@ -9,15 +9,22 @@ from datetime import datetime, timedelta
 
 import sys
 
-# Kiểm tra xem app đang chạy bằng file .exe hay file .py
+# Kiểm tra xem app đang chạy từ bản đóng gói hay file .py
 if getattr(sys, 'frozen', False):
-    # Nếu là .exe, lấy thư mục chứa file .exe đó
+    # Lấy thư mục chứa executable của bản đóng gói
     SCRIPT_DIR = os.path.dirname(sys.executable)
 else:
     # Nếu là .py, lấy thư mục chứa file .py
     SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-CONFIG_FILE = os.path.join(SCRIPT_DIR, "liveops_config.json")
+if sys.platform == "darwin":
+    CONFIG_DIR = os.path.join(
+        os.path.expanduser("~"), "Library", "Application Support", "LiveOps AutoTool"
+    )
+else:
+    CONFIG_DIR = SCRIPT_DIR
+
+CONFIG_FILE = os.path.join(CONFIG_DIR, "liveops_config.json")
 
 def load_config():
     if os.path.exists(CONFIG_FILE):
@@ -30,6 +37,7 @@ def load_config():
 
 def save_config(data):
     try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=4)
     except Exception as e:
@@ -324,7 +332,8 @@ def doc_file_reward(filepath):
         "Tasks": [],
         "TowerRwd1": "", 
         "TowerRwd2": "", 
-        "TowerRwd3": ""   
+        "TowerRwd3": "",
+        "TowerRwd4": ""
     }
     
     if not os.path.exists(filepath):
@@ -388,6 +397,8 @@ def doc_file_reward(filepath):
                 bo_suu_tap_reward["TowerRwd2"] = reward_id
             elif 'tower reward 3' in note:
                 bo_suu_tap_reward["TowerRwd3"] = reward_id
+            elif 'tower reward 4' in note:
+                bo_suu_tap_reward["TowerRwd4"] = reward_id
 
     return bo_suu_tap_reward
 
@@ -578,6 +589,7 @@ def tao_data_cho_file_tower_level(data):
     rwd_1 = data['RewardData'].get('TowerRwd1', '') 
     rwd_2 = data['RewardData'].get('TowerRwd2', '') 
     rwd_3 = data['RewardData'].get('TowerRwd3', '') 
+    rwd_4 = data['RewardData'].get('TowerRwd4', '')
     
     dict_buffs = {
         (1, 4): "220110101,220110102,220110103",
@@ -606,6 +618,8 @@ def tao_data_cho_file_tower_level(data):
                 
                 if lvl == so_tang:
                     current_rwd = rwd_3 
+                elif m == 3 and lvl == 15 and rwd_4:
+                    current_rwd = rwd_4
                 elif lvl in [3, 7, 11, 15]:
                     current_rwd = rwd_2 
                 else:
@@ -1051,7 +1065,7 @@ def tao_data_cho_file_source_common_desc(data):
         f"Log in for {sign_days} Days in total",
         "[NOT FINAL] Spend a total of 200 Event Currency 1", 
         "[NOT FINAL] Spend a total of 100 Event Currency 2", 
-        "Clear Elseworld 5 times",
+        "Clear Elseworld 7 times",
         "Collect Squad Dispatch rewards 21 times", 
         "Hire League Mercenaries to Clear Any Stage 2 Times",
         f"Clear the 3 areas in {hero} Tower Mode", 

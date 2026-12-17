@@ -1,56 +1,124 @@
 {
-  "TargetDir": "C:\\Users\\gear\\Perforce\\x.son.lengoc_Config_Dev\\excel",
+  "TargetDir": "H:\\gear\\Perforce\\x.son.lengoc_Config_Dev\\excel",
   "Banners": [
     {
-      "BannerID": "1317",
-      "PopUpID": "1317",
-      "HeroName": "Lobo",
+      "BannerID": "212",
+      "PopUpID": "212",
+      "HeroName": "Aquaman",
       "BannerType": "Legendary",
-      "GachaTypeID": "1317",
-      "BannerName": "AllyGachaName117",
+      "GachaTypeID": "212",
+      "BannerName": "AllyGachaName97",
       "PackJumpId": "1205",
-      "AllyId": "13267",
-      "GachaJumpId": "11317",
+      "AllyId": "13105",
+      "GachaJumpId": "11212",
       "RewardData": {
-        "GachaLegendary": "1901370601",
-        "GachaEpic": "1901390502"
+        "GachaLegendary": "1901310501",
+        "GachaEpic": "1904001404"
       },
-      "StartTime": "20260901_000000",
-      "EndTime": ""
+      "StartTime": "20261204_000000",
+      "EndTime": "20261211_000000"
     },
     {
-      "BannerID": "1123",
-      "PopUpID": "1123",
-      "HeroName": "Supergirl",
+      "BannerID": "213",
+      "PopUpID": "213",
+      "HeroName": "The Bride",
       "BannerType": "Legendary",
-      "GachaTypeID": "1123",
-      "BannerName": "AllyGachaName121",
+      "GachaTypeID": "213",
+      "BannerName": "AllyGachaName87",
       "PackJumpId": "1205",
-      "AllyId": "13266",
-      "GachaJumpId": "11123",
+      "AllyId": "13218",
+      "GachaJumpId": "11213",
       "RewardData": {
-        "GachaLegendary": "1902480501",
-        "GachaEpic": "1902480502"
+        "GachaLegendary": "191321801",
+        "GachaEpic": "1904001404"
       },
-      "StartTime": "20260902_000000",
-      "EndTime": ""
+      "StartTime": "20261204_000000",
+      "EndTime": "20261211_000000"
     },
     {
-      "BannerID": "12116",
-      "PopUpID": "12116",
-      "HeroName": "Ruthye",
+      "BannerID": "214",
+      "PopUpID": "214",
+      "HeroName": "Dr Fate",
+      "BannerType": "Legendary",
+      "GachaTypeID": "1037",
+      "BannerName": "AllyGachaName37",
+      "PackJumpId": "1205",
+      "AllyId": "13108",
+      "GachaJumpId": "11214",
+      "RewardData": {
+        "GachaLegendary": "1904015302",
+        "GachaEpic": "1904001404"
+      },
+      "StartTime": "20261204_000000",
+      "EndTime": "20261211_000000"
+    },
+    {
+      "BannerID": "215",
+      "PopUpID": "215",
+      "HeroName": "Mera",
       "BannerType": "Epic",
-      "GachaTypeID": "12116",
-      "BannerName": "AllyGachaName116",
+      "GachaTypeID": "215",
+      "BannerName": "AllyGachaName84",
       "PackJumpId": "1205",
-      "AllyId": "13268",
-      "GachaJumpId": "12116",
+      "AllyId": "13202",
+      "GachaJumpId": "11215",
       "RewardData": {
-        "GachaLegendary": "1902480502",
+        "GachaLegendary": "1904001404",
         "GachaEpic": "1904001304"
       },
-      "StartTime": "20260903_000000",
-      "EndTime": ""
+      "StartTime": "20261204_000000",
+      "EndTime": "20261211_000000"
+    },
+    {
+      "BannerID": "216",
+      "PopUpID": "216",
+      "HeroName": "Constantine",
+      "BannerType": "Epic",
+      "GachaTypeID": "216",
+      "BannerName": "AllyGachaName13114",
+      "PackJumpId": "1205",
+      "AllyId": "13114",
+      "GachaJumpId": "11216",
+      "RewardData": {
+        "GachaLegendary": "1904001404",
+        "GachaEpic": "1904008301"
+      },
+      "StartTime": "20261204_000000",
+      "EndTime": "20261211_000000"
+    },
+    {
+      "BannerID": "217",
+      "PopUpID": "217",
+      "HeroName": "Pandora",
+      "BannerType": "Epic",
+      "GachaTypeID": "217",
+      "BannerName": "AllyGachaName34",
+      "PackJumpId": "1205",
+      "AllyId": "13187",
+      "GachaJumpId": "11217",
+      "RewardData": {
+        "GachaLegendary": "1904001404",
+        "GachaEpic": "1904006301"
+      },
+      "StartTime": "20261204_000000",
+      "EndTime": "20261211_000000"
+    },
+    {
+      "BannerID": "218",
+      "PopUpID": "218",
+      "HeroName": "Dr. Phosphorus",
+      "BannerType": "Epic",
+      "GachaTypeID": "218",
+      "BannerName": "AllyGachaName85",
+      "PackJumpId": "1205",
+      "AllyId": "13219",
+      "GachaJumpId": "11218",
+      "RewardData": {
+        "GachaLegendary": "1904001404",
+        "GachaEpic": "1904001304"
+      },
+      "StartTime": "20261204_000000",
+      "EndTime": "20261211_000000"
     }
   ]
 }
